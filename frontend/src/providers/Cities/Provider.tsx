@@ -14,6 +14,10 @@ import {
 } from "../../timeline/summary";
 import type { Trip } from "../../timeline/trips";
 
+// The server takes at most this many points per request: functions/src/config/constants.ts
+const POINTS_PER_REQUEST = 100;
+const PARALLEL_REQUESTS = 3;
+
 const fetchCities = async (points: string[], language: SupportedLang): Promise<CitiesByArea> => {
     const response = await fetch(API_URL, {
         method: "POST",
@@ -107,15 +111,26 @@ const CitiesProvider: React.FC<{ children: React.ReactNode }> = ({ children }) =
     const findCities = useCallback(async () => {
         setLoading(true);
         setError(null);
-        try {
-            const found = await fetchCities(pendingPoints, selectedLang);
-            setFoundCities((known) => ({ ...known, ...found }));
-        } catch (cause) {
-            console.error(cause);
-            setError("cities_error");
-        } finally {
-            setLoading(false);
+        const batches: string[][] = [];
+        for (let start = 0; start < pendingPoints.length; start += POINTS_PER_REQUEST) {
+            batches.push(pendingPoints.slice(start, start + POINTS_PER_REQUEST));
         }
+
+        let failed = false;
+        const sendBatches = async () => {
+            for (let batch = batches.shift(); batch && !failed; batch = batches.shift()) {
+                try {
+                    const found = await fetchCities(batch, selectedLang);
+                    setFoundCities((known) => ({ ...known, ...found }));
+                } catch (cause) {
+                    console.error(cause);
+                    failed = true;
+                }
+            }
+        };
+        await Promise.all(Array.from({ length: PARALLEL_REQUESTS }, sendBatches));
+        if (failed) setError("cities_error");
+        setLoading(false);
     }, [pendingPoints, selectedLang]);
 
     const cities = useMemo(
