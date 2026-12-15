@@ -1,60 +1,39 @@
 import { Firestore } from "firebase-admin/firestore";
-import { GEOHASH_BUCKETS_COLLECTION } from "../config/constants";
-import { Bucket, PlacesApiResponse } from "../types/geohash";
+import { CITY_BUCKETS_COLLECTION } from "../config/constants";
+import { Bucket, GeocodeResult } from "../types/city";
 import { getBucketKey } from "../utils/geohash";
 
-export async function fetchBuckets(
+export async function fetchKnownAreas(
     db: Firestore,
-    bucketIds: string[]
-): Promise<Map<string, Bucket | null>> {
-    const bucketRefs = bucketIds.map((b) => db.doc(`${GEOHASH_BUCKETS_COLLECTION}/${b}`));
-    const bucketSnaps = await db.getAll(...bucketRefs);
+    areas: string[],
+    language: string
+): Promise<Map<string, GeocodeResult[]>> {
+    const bucketIds = [...new Set(areas.map((area) => getBucketKey(area, language).bucket))];
+    const snapshots = await db.getAll(
+        ...bucketIds.map((id) => db.doc(`${CITY_BUCKETS_COLLECTION}/${id}`))
+    );
+    const buckets = new Map(snapshots.map((snap) => [snap.id, snap.data() as Bucket | undefined]));
 
-    const buckets = new Map<string, Bucket | null>();
-    for (const snap of bucketSnaps) {
-        buckets.set(snap.id, snap.exists ? (snap.data() as Bucket) : null);
+    const known = new Map<string, GeocodeResult[]>();
+    for (const area of areas) {
+        const { bucket, suffix } = getBucketKey(area, language);
+        const results = buckets.get(bucket)?.entries?.[suffix];
+        if (results) known.set(area, results);
     }
-    return buckets;
+    return known;
 }
 
-export function resolveFromBuckets(
-    byBucket: Map<string, { hash: string; placeId: string }[]>,
-    buckets: Map<string, Bucket | null>
-): { hits: Map<string, PlacesApiResponse>; misses: Map<string, string> } {
-    const hits = new Map<string, PlacesApiResponse>();
-    const misses = new Map<string, string>();
-
-    for (const [bucket, items] of byBucket) {
-        const data = buckets.get(bucket);
-        const entries = data?.entries ?? {};
-
-        for (const { hash, placeId } of items) {
-            const { suffix } = getBucketKey(hash);
-            const entry = entries[suffix] ?? null;
-
-            if (entry) {
-                hits.set(hash, entry);
-            } else {
-                misses.set(hash, placeId);
-            }
-        }
-    }
-
-    return { hits, misses };
-}
-
-export async function saveToBuckets(
+export async function saveAreas(
     db: Firestore,
-    fetched: Map<string, PlacesApiResponse>
+    resultsByArea: Map<string, GeocodeResult[]>,
+    language: string
 ): Promise<void> {
-    const writes: Promise<FirebaseFirestore.WriteResult>[] = [];
-
-    for (const [h, payload] of fetched) {
-        const { bucket, suffix } = getBucketKey(h);
-        const ref = db.doc(`${GEOHASH_BUCKETS_COLLECTION}/${bucket}`);
-
-        writes.push(ref.set({ entries: { [suffix]: payload } }, { merge: true }));
-    }
-
-    await Promise.all(writes);
+    await Promise.all(
+        [...resultsByArea].map(([area, results]) => {
+            const { bucket, suffix } = getBucketKey(area, language);
+            return db
+                .doc(`${CITY_BUCKETS_COLLECTION}/${bucket}`)
+                .set({ entries: { [suffix]: results } }, { merge: true });
+        })
+    );
 }

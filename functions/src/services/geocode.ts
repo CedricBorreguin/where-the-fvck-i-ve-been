@@ -1,126 +1,118 @@
 import * as logger from "firebase-functions/logger";
-import { GeohashResponse, PlacesApiResponse } from "../types/geohash";
+import * as geohash from "ngeohash";
+import { City, Coordinates, GeocodeResult } from "../types/city";
+import { distanceKm } from "../utils/distance";
+import { getArea } from "../utils/geohash";
 
-function createEmptyGeohashEntry(placeId: string, lat: number, lng: number): GeohashResponse {
-    return {
-        placeId,
-        lat,
-        lng,
-        country: { short_name: "UNKNOWN", long_name: "UNKNOWN" },
-        town: { short_name: "UNKNOWN", long_name: "UNKNOWN" },
-    };
+const GEOCODE_URL = "https://geocode.googleapis.com/v4/geocode/location";
+const FIELD_MASK = "results.placeId,results.types,results.addressComponents,results.location";
+const REQUEST_INTERVAL_MS = 50;
+const MAX_MAIN_CITY_KM = 30;
+
+// What people call "the city" sits at a different level in each country. The first level found is used.
+const URBAN_LEVELS = ["locality", "postal_town"];
+const MUNICIPALITY_LEVEL = "administrative_area_level_2";
+const CITY_LEVELS = [...URBAN_LEVELS, MUNICIPALITY_LEVEL, "administrative_area_level_1"];
+const COUNTRY_LEVEL = "country";
+const STORED_LEVELS = [...CITY_LEVELS, COUNTRY_LEVEL];
+const AIRPORT_NAME = /airport|aeropuerto|aeroporto|aéroport|flughafen/i;
+
+function findComponent(result: GeocodeResult, level: string) {
+    return result.addressComponents?.find((component) => component.types?.includes(level));
 }
 
-export function parsePlacesResponse(response: PlacesApiResponse): GeohashResponse {
-    const entry = createEmptyGeohashEntry(
-        response.id,
-        response.location.latitude,
-        response.location.longitude
+// Google lists some airports as towns, such as "Aeropuerto Internacional de Monterrey", which is in Apodaca.
+function isPlaceAt(result: GeocodeResult, level: string) {
+    if (!result.types?.includes(level)) return false;
+    return !AIRPORT_NAME.test(findComponent(result, level)?.longText ?? "");
+}
+
+// Google lists the narrowest first: Shibuya before Tokyo, Bondi Beach before Sydney.
+function findWidestResult(results: GeocodeResult[], level: string) {
+    return results.filter((result) => isPlaceAt(result, level)).pop();
+}
+
+export function findCity(results: GeocodeResult[]): City | null {
+    const countryCode = results
+        .map((result) => findComponent(result, COUNTRY_LEVEL)?.shortText)
+        .find((code) => code !== undefined);
+    if (!countryCode) return null;
+
+    const municipalityId = findWidestResult(results, MUNICIPALITY_LEVEL)?.placeId ?? null;
+    for (const level of CITY_LEVELS) {
+        const result = findWidestResult(results, level);
+        const town = result && findComponent(result, level)?.longText;
+        if (result && town) return { id: result.placeId, town, countryCode, municipalityId };
+    }
+
+    return { id: countryCode, town: null, countryCode, municipalityId };
+}
+
+async function reverseGeocode(
+    { latitude, longitude }: Coordinates,
+    language: string,
+    apiKey: string
+): Promise<GeocodeResult[]> {
+    const response = await fetch(
+        `${GEOCODE_URL}/${latitude},${longitude}?languageCode=${language}`,
+        { headers: { "X-Goog-Api-Key": apiKey, "X-Goog-FieldMask": FIELD_MASK } }
     );
-
-    let countryEntry: { longText: string; shortText: string } | null = null;
-    let townEntry: { longText: string; shortText: string } | null = null;
-    let adminLevel1Entry: { longText: string; shortText: string } | null = null;
-
-    for (const comp of response.addressComponents) {
-        if (comp.types?.includes("country")) {
-            countryEntry = {
-                shortText: comp.shortText,
-                longText: comp.longText,
-            };
-            continue;
-        }
-        if (comp.types?.includes("locality")) {
-            townEntry = {
-                shortText: comp.shortText,
-                longText: comp.longText,
-            };
-            continue;
-        }
-        if (comp.types?.includes("administrative_area_level_1")) {
-            adminLevel1Entry = {
-                shortText: comp.shortText,
-                longText: comp.longText,
-            };
-            continue;
-        }
+    if (!response.ok) {
+        throw new Error(`Geocoding failed with ${response.status}: ${await response.text()}`);
     }
 
-    if (countryEntry) {
-        entry.country = {
-            short_name: countryEntry.shortText,
-            long_name: countryEntry.longText,
-        };
-    }
-
-    if (townEntry) {
-        entry.town = {
-            short_name: townEntry.shortText,
-            long_name: townEntry.longText,
-        };
-    } else if (adminLevel1Entry) {
-        entry.town = {
-            short_name: adminLevel1Entry.shortText,
-            long_name: adminLevel1Entry.longText,
-        };
-    }
-    return entry;
+    const { results = [] } = (await response.json()) as { results?: GeocodeResult[] };
+    return results.filter((result) => result.types?.some((type) => STORED_LEVELS.includes(type)));
 }
 
-export async function fetchPlaceFromApi(
-    placeId: string,
+const isUrban = (result: GeocodeResult) => URBAN_LEVELS.some((level) => isPlaceAt(result, level));
+
+// An airport or a highway stop is in no city, only in a municipality. People still count it as its main city:
+// Cancún's airport is in the municipality of Benito Juárez.
+async function findMainCity(
+    point: Coordinates,
+    results: GeocodeResult[],
+    language: string,
     apiKey: string
-): Promise<PlacesApiResponse | null> {
-    try {
-        const url = `https://places.googleapis.com/v1/places/${placeId}`;
-
-        logger.info(`Fetching place details for placeId ${placeId} from Places API`);
-        logger.info(`URL: ${url}`);
-
-        const res = await fetch(url, {
-            method: "GET",
-            headers: {
-                "X-Goog-Api-Key": apiKey,
-                "X-Goog-FieldMask": "id,addressComponents,formattedAddress,location,types",
-            },
-        });
-
-        if (!res.ok) {
-            logger.error(`Places API request failed for placeId ${placeId}`);
-            logger.error(`Status: ${res.status} - ${res.statusText}`);
-            return null;
-        }
-
-        const data: PlacesApiResponse = await res.json();
-
-        if (!data.location) {
-            logger.warn("No location in Places response for placeId", placeId);
-            return null;
-        }
-
-        return data;
-    } catch (error) {
-        logger.error(`Error fetching place from API for placeId ${placeId}:`);
-        logger.error(error);
-        return null;
+): Promise<GeocodeResult[]> {
+    const municipality = findWidestResult(results, MUNICIPALITY_LEVEL);
+    if (!municipality?.location || distanceKm(point, municipality.location) > MAX_MAIN_CITY_KM) {
+        return [];
     }
+
+    const centerResults = await reverseGeocode(municipality.location, language, apiKey);
+    const isSameMunicipality =
+        findWidestResult(centerResults, MUNICIPALITY_LEVEL)?.placeId === municipality.placeId;
+    return isSameMunicipality ? centerResults.filter(isUrban) : [];
 }
 
-const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
-
-export async function fetchMissingPlaces(
-    misses: Map<string, string>,
+async function geocodePoint(
+    point: Coordinates,
+    language: string,
     apiKey: string
-): Promise<Map<string, PlacesApiResponse>> {
-    const fetched = new Map<string, PlacesApiResponse>();
+): Promise<GeocodeResult[]> {
+    const results = await reverseGeocode(point, language, apiKey);
+    if (results.some(isUrban)) return results;
+    return [...results, ...(await findMainCity(point, results, language, apiKey))];
+}
 
-    for (const [hash, placeId] of misses) {
-        const payload = await fetchPlaceFromApi(placeId, apiKey);
-        if (payload) {
-            fetched.set(hash, payload);
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function reverseGeocodeAreas(
+    points: string[],
+    language: string,
+    apiKey: string
+): Promise<Map<string, GeocodeResult[]>> {
+    const resultsByArea = new Map<string, GeocodeResult[]>();
+    for (const point of points) {
+        try {
+            const { latitude, longitude } = geohash.decode(point);
+            const results = await geocodePoint({ latitude, longitude }, language, apiKey);
+            resultsByArea.set(getArea(point), results);
+        } catch (error) {
+            logger.error(error);
         }
-        await delay(50);
+        await delay(REQUEST_INTERVAL_MS);
     }
-
-    return fetched;
+    return resultsByArea;
 }

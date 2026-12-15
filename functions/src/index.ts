@@ -4,34 +4,22 @@ import * as logger from "firebase-functions/logger";
 import { getFirestore } from "firebase-admin/firestore";
 import { initializeApp } from "firebase-admin/app";
 
-import { HASH_LENGTH } from "./config/constants";
-import { GeohashResponse } from "./types/geohash";
-import { groupByBucket } from "./utils/geohash";
-import { fetchMissingPlaces, parsePlacesResponse } from "./services/geocode";
-import { fetchBuckets, resolveFromBuckets, saveToBuckets } from "./services/firestore";
+import { POINT_LENGTH, SUPPORTED_LANGUAGES } from "./config/constants";
+import { City } from "./types/city";
+import { getArea } from "./utils/geohash";
+import { findCity, reverseGeocodeAreas } from "./services/geocode";
+import { fetchKnownAreas, saveAreas } from "./services/firestore";
 
-const ALLOWED_DOMAINS = ["http://localhost:5173"];
+const ALLOWED_DOMAINS = ["https://where-the-fvck-i-ve-been.web.app", "https://adondefuiaparar.com"];
+const POINT_FORMAT = new RegExp(`^[0-9b-hjkmnp-z]{${POINT_LENGTH}}$`);
 
 initializeApp();
 setGlobalOptions({ maxInstances: 10 });
 
-function validateGeohashes(geohashes: unknown): Record<string, string> | null {
-    if (!geohashes || Object.keys(geohashes).length === 0) {
-        return null;
-    }
-
-    for (const hash in geohashes as Record<string, unknown>) {
-        const placeId = (geohashes as Record<string, unknown>)[hash] as unknown;
-        if (typeof hash !== "string" || hash.length !== HASH_LENGTH) {
-            return null;
-        }
-        if (typeof placeId !== "string" || placeId.trim() === "") {
-            return null;
-        }
-    }
-
-    return geohashes as Record<string, string>;
-}
+const isPointList = (value: unknown): value is string[] =>
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((point) => typeof point === "string" && POINT_FORMAT.test(point));
 
 export const fetchGeohashDetails = onRequest(
     { secrets: ["GOOGLE_MAPS_API_KEY"], cors: ALLOWED_DOMAINS },
@@ -44,34 +32,33 @@ export const fetchGeohashDetails = onRequest(
             return;
         }
 
-        const geohashes = validateGeohashes(request.body.geohashes);
-
-        if (!geohashes) {
-            response.status(400).json({ message: "Invalid or missing geohashes" });
+        const { geohashes, language } = request.body;
+        if (!isPointList(geohashes) || !SUPPORTED_LANGUAGES.includes(language)) {
+            response.status(400).json({ message: "Invalid or missing geohashes or language" });
             return;
         }
 
-        logger.log("Received geohashes:", geohashes);
-
-        const unique = new Map(Object.entries(geohashes));
-        const byBucket = groupByBucket(unique);
+        const pointByArea = new Map(geohashes.map((point) => [getArea(point), point]));
+        const areas = [...pointByArea.keys()];
         const db = getFirestore();
 
-        // Fetch existing entries from Firestore
-        const buckets = await fetchBuckets(db, Array.from(byBucket.keys()));
-        const { hits, misses } = resolveFromBuckets(byBucket, buckets);
+        const known = await fetchKnownAreas(db, areas, language);
+        const missingPoints = [...pointByArea]
+            .filter(([area]) => !known.has(area))
+            .map(([, point]) => point);
+        const found = await reverseGeocodeAreas(missingPoints, language, GOOGLE_MAPS_API_KEY);
+        await saveAreas(db, found, language);
+        logger.info(`${areas.length} areas, ${found.size} of ${missingPoints.length} looked up`);
 
-        // Fetch missing entries from Google Places API
-        const fetched = await fetchMissingPlaces(misses, GOOGLE_MAPS_API_KEY);
+        if (known.size + found.size === 0) {
+            response.status(502).json({ message: "Geocoding is unavailable" });
+            return;
+        }
 
-        // Save newly fetched entries to Firestore
-        await saveToBuckets(db, fetched);
-
-        // Build response maintaining original order
-        const data: Record<string, GeohashResponse | null> = {};
-        for (const hash of Object.keys(geohashes)) {
-            const dataEntry = hits.get(hash) ?? fetched.get(hash) ?? null;
-            data[hash] = dataEntry ? parsePlacesResponse(dataEntry) : null;
+        const data: Record<string, City | null> = {};
+        for (const area of areas) {
+            const results = known.get(area) ?? found.get(area);
+            data[area] = results ? findCity(results) : null;
         }
 
         response.status(200).json({ message: "Success", data });
