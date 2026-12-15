@@ -4,7 +4,7 @@ import * as logger from "firebase-functions/logger";
 import { getFirestore } from "firebase-admin/firestore";
 import { initializeApp } from "firebase-admin/app";
 
-import { POINT_LENGTH, SUPPORTED_LANGUAGES } from "./config/constants";
+import { MAX_POINTS_PER_REQUEST, POINT_LENGTH, SUPPORTED_LANGUAGES } from "./config/constants";
 import { City } from "./types/city";
 import { getArea } from "./utils/geohash";
 import { findCity, reverseGeocodeAreas } from "./services/geocode";
@@ -15,16 +15,23 @@ const ALLOWED_DOMAINS = ["https://where-the-fvck-i-ve-been.web.app", "https://ad
 const POINT_FORMAT = new RegExp(`^[0-9b-hjkmnp-z]{${POINT_LENGTH}}$`);
 
 initializeApp();
-setGlobalOptions({ maxInstances: 10 });
+// Each place not looked up before is a paid request to Google, so the work one caller can start is kept small.
+setGlobalOptions({ maxInstances: 5, concurrency: 10, timeoutSeconds: 120 });
 
 const isPointList = (value: unknown): value is string[] =>
     Array.isArray(value) &&
     value.length > 0 &&
+    value.length <= MAX_POINTS_PER_REQUEST &&
     value.every((point) => typeof point === "string" && POINT_FORMAT.test(point));
 
 export const fetchGeohashDetails = onRequest(
     { secrets: ["GOOGLE_MAPS_API_KEY"], cors: ALLOWED_DOMAINS },
     async (request, response) => {
+        if (request.method !== "POST") {
+            response.status(405).json({ message: "Use POST" });
+            return;
+        }
+
         const GOOGLE_MAPS_API_KEY = process.env.GOOGLE_MAPS_API_KEY;
 
         if (!GOOGLE_MAPS_API_KEY) {
@@ -33,9 +40,11 @@ export const fetchGeohashDetails = onRequest(
             return;
         }
 
-        const { geohashes, language } = request.body;
+        const { geohashes, language } = request.body ?? {};
         if (!isPointList(geohashes) || !SUPPORTED_LANGUAGES.includes(language)) {
-            response.status(400).json({ message: "Invalid or missing geohashes or language" });
+            response.status(400).json({
+                message: `Send 1 to ${MAX_POINTS_PER_REQUEST} geohashes and a supported language`,
+            });
             return;
         }
 
