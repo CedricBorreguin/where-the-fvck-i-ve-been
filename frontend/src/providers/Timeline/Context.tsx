@@ -1,11 +1,14 @@
 import { createContext, useContext } from "react";
-import type { VisitSimplified } from "../../schemas/Timeline";
+import type { Activity, Flight, Visit } from "../../timeline/parseTimeline";
+import type { TranslationKey } from "../../i18n/dictionaries/en";
 
 type TimelineContextValue = {
-    file: File | null;
-    setFile: (file: File | null) => void;
-    places: Record<string, VisitSimplified>;
-    error: string | null;
+    fileName: string | null;
+    visits: Visit[];
+    activities: Activity[];
+    flights: Flight[];
+    error: TranslationKey | null;
+    loadFile: (file: File) => void;
 };
 
 export const TimelineContext = createContext<TimelineContextValue | null>(null);
