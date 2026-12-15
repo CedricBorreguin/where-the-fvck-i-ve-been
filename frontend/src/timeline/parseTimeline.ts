@@ -1,4 +1,7 @@
 import { z } from "zod";
+
+// The site's content policy blocks eval, which zod would otherwise try for speed.
+z.config({ jitless: true });
 import geohash from "ngeohash";
 import { distanceKm } from "./geo";
 
