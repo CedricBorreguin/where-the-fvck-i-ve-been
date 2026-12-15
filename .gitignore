@@ -67,3 +67,9 @@ node_modules/
 
 # dataconnect generated files
 .dataconnect
+
+# Emulator data kept between local sessions
+.emulator-data/
+
+# macOS folder settings
+.DS_Store
