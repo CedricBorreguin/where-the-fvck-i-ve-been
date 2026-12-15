@@ -1,0 +1,134 @@
+.trip-card {
+    position: absolute;
+    z-index: 2;
+    left: 8px;
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    padding: 14px 0 12px;
+    border-radius: var(--radius);
+    background: var(--paper);
+    box-shadow: 0 10px 34px -10px rgb(16 58 58 / 55%);
+    translate: 0 calc(100% + 16px);
+    visibility: hidden;
+    transition: translate 0.3s ease-in, visibility 0s 0.3s;
+
+    &.is-shown {
+        translate: none;
+        visibility: visible;
+        transition: translate 0.42s cubic-bezier(0.3, 0.7, 0.1, 1), visibility 0s;
+    }
+
+    @media (min-width: 760px) {
+        left: 12px;
+        right: auto;
+        bottom: 12px;
+        width: 400px;
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        &,
+        &.is-shown {
+            transition: none;
+        }
+    }
+}
+
+.trip-card-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 0 10px 0 16px;
+
+    > div {
+        flex: 1;
+        min-width: 0;
+    }
+
+    p {
+        margin: 0;
+    }
+}
+
+.trip-card-dates {
+    font-size: 18px;
+    font-weight: 700;
+    line-height: 1.2;
+}
+
+.trip-card-title {
+    color: var(--ink-soft);
+    font-size: 14px;
+    line-height: 1.35;
+}
+
+.trip-card-stops {
+    display: flex;
+    margin: 0;
+    padding: 12px 16px 2px;
+    overflow-x: auto;
+    list-style: none;
+    scroll-snap-type: x proximity;
+    scrollbar-width: none;
+
+    li {
+        position: relative;
+        flex: none;
+        width: 108px;
+        padding-right: 8px;
+        scroll-snap-align: start;
+        scroll-margin-left: 16px;
+
+        &:not(:last-child)::before {
+            content: "";
+            position: absolute;
+            left: 12px;
+            right: -12px;
+            top: 11px;
+            border-top: 2.5px solid var(--teal);
+        }
+    }
+
+    .is-soft .trip-card-stop {
+        color: var(--ink-soft);
+    }
+}
+
+.trip-card-stop {
+    display: block;
+    margin-top: 6px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 1.2;
+}
+
+.trip-card-when {
+    display: block;
+    color: var(--ink-soft);
+    font-size: 13px;
+}
+
+.trip-card-nav {
+    display: flex;
+    justify-content: space-between;
+    padding: 8px 10px 0;
+
+    button {
+        min-height: 36px;
+        padding: 0 10px;
+        border: 0;
+        border-radius: 999px;
+        background: none;
+        color: var(--teal);
+        font-weight: 500;
+        font-size: 14px;
+
+        &:hover:not(:disabled) {
+            background: var(--mint);
+        }
+
+        &:disabled {
+            cursor: default;
+            color: var(--ink-faint);
+        }
+    }
+}
