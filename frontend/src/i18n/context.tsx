@@ -1,16 +1,11 @@
 import React from "react";
-import type { SupportedLang, Translation } from "./langs";
+import type { SupportedLang } from "./langs";
+import type { TranslationKey } from "./dictionaries/en";
 
 export type I18nContextType = {
     selectedLang: SupportedLang;
     setSelectedLang: (lang: SupportedLang) => void;
-    translateObject: (value: Translation, vars?: Record<string, string>) => string;
-    translate: (value: string, vars?: Record<string, string>) => string;
+    translate: (key: TranslationKey, vars?: Record<string, string>) => string;
 };
 
-export const I18nContext = React.createContext<I18nContextType>({
-    selectedLang: "es",
-    setSelectedLang: (lang) => console.log(lang),
-    translateObject: (value) => `**${value}**`,
-    translate: (value) => `**${value}**`,
-});
+export const I18nContext = React.createContext<I18nContextType | null>(null);

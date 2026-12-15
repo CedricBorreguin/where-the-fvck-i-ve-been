@@ -1,56 +1,39 @@
-import React, { useState } from "react";
-import { processTranslations, getTranslation } from "./helpers";
+import React, { useEffect, useState } from "react";
+import { getTranslation } from "./translate";
 import { I18nContext } from "./context";
-import type { SupportedLang, Translation } from "./langs";
+import { SUPPORTED_LANGS, type SupportedLang } from "./langs";
 
-const SUPPORTED_LANGS = ["es", "en"] as const;
-const initialLang = getLocalStorageLang() ?? detectBrowserLang();
+const STORAGE_KEY = "lang-code";
 
-function getLocalStorageLang(): SupportedLang | null {
-    const lang = localStorage.getItem("lang-code") as SupportedLang;
-    if (lang && SUPPORTED_LANGS.includes(lang)) {
-        return lang;
+const asSupportedLang = (tag: string | null | undefined): SupportedLang | null =>
+    SUPPORTED_LANGS.find((lang) => lang === tag?.toLowerCase().split("-")[0]) ?? null;
+
+const detectLang = (): SupportedLang => {
+    const candidates = [localStorage.getItem(STORAGE_KEY), ...navigator.languages];
+    for (const candidate of candidates) {
+        const lang = asSupportedLang(candidate);
+        if (lang) return lang;
     }
-    return null;
-}
-
-function detectBrowserLang(): SupportedLang {
-    const candidates = [...(navigator.languages ?? []), navigator.language].filter(
-        Boolean
-    ) as string[];
-
-    for (const raw of candidates) {
-        const tag = raw.toLowerCase();
-        const primary = tag.split("-")[0];
-
-        if ((SUPPORTED_LANGS as readonly string[]).includes(tag)) return tag as SupportedLang;
-        if ((SUPPORTED_LANGS as readonly string[]).includes(primary))
-            return primary as SupportedLang;
-    }
-
-    return "es";
-}
+    return "en";
+};
 
 const I18nProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-    const [selectedLang, setSelectedLang] = useState<SupportedLang>(initialLang);
+    const [selectedLang, setSelectedLang] = useState<SupportedLang>(detectLang);
+
+    useEffect(() => {
+        document.documentElement.lang = selectedLang;
+        document.title = getTranslation("app_title", {}, selectedLang);
+    }, [selectedLang]);
 
     return (
         <I18nContext.Provider
             value={{
-                selectedLang: selectedLang,
-                setSelectedLang: (lang: SupportedLang) => {
+                selectedLang,
+                setSelectedLang: (lang) => {
+                    localStorage.setItem(STORAGE_KEY, lang);
                     setSelectedLang(lang);
-                    localStorage.setItem("lang-code", lang);
-                    document.documentElement.lang = lang;
-                    document.head.querySelector("title")!.textContent = getTranslation(
-                        "app_title",
-                        {},
-                        lang
-                    );
                 },
-                translateObject: (value: Translation, vars) =>
-                    processTranslations(value, vars, selectedLang),
-                translate: (value, vars) => getTranslation(value, vars, selectedLang),
+                translate: (key, vars) => getTranslation(key, vars, selectedLang),
             }}
         >
             {children}
