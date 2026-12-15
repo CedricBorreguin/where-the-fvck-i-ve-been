@@ -31,6 +31,6 @@ module.exports = {
         indent: ["error", 4],
         camelcase: "off",
         "require-jsdoc": "off",
-        "operator-linebreak": "before",
+        "operator-linebreak": ["error", "before"],
     },
 };
