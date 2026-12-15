@@ -1,25 +1,36 @@
-import "leaflet/dist/leaflet.css";
 import { useState } from "react";
-import OpenSettingsButton from "./components/OpenSettingsButton";
 import TimelineProvider from "./providers/Timeline/Provider";
-import SettingsModal from "./components/SettingsModal";
-import DateFilterProvider from "./providers/DateFilter/Provider";
-import MapLayer from "./components/MapLayer";
+import CitiesProvider from "./providers/Cities/Provider";
 import I18nProvider from "./i18n/provider";
-import Title from "./components/Title";
+import MapLayer from "./components/MapLayer";
+import MapBar from "./components/MapBar";
+import Panel from "./components/Panel";
+import ShareDialog from "./components/ShareDialog";
+import TripCard from "./components/TripCard";
 
 function App() {
-    const [open, setOpen] = useState(true);
+    const [panelOpen, setPanelOpen] = useState(true);
+    const [shareOpen, setShareOpen] = useState(false);
+    const openShare = () => setShareOpen(true);
 
     return (
         <I18nProvider>
             <TimelineProvider>
-                <DateFilterProvider>
-                    <Title />
-                    <OpenSettingsButton onClick={() => setOpen(true)} />
-                    <SettingsModal open={open} onClose={() => setOpen(false)} />
-                    <MapLayer />
-                </DateFilterProvider>
+                <CitiesProvider>
+                    <MapLayer panelOpen={panelOpen} />
+                    <TripCard panelOpen={panelOpen} />
+                    <MapBar
+                        visible={!panelOpen}
+                        onOpenPanel={() => setPanelOpen(true)}
+                        onShare={openShare}
+                    />
+                    <Panel
+                        open={panelOpen}
+                        onClose={() => setPanelOpen(false)}
+                        onShare={openShare}
+                    />
+                    {shareOpen && <ShareDialog onClose={() => setShareOpen(false)} />}
+                </CitiesProvider>
             </TimelineProvider>
         </I18nProvider>
     );

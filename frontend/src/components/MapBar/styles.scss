@@ -1,0 +1,46 @@
+.map-bar {
+    position: absolute;
+    top: 12px;
+    left: 12px;
+    right: 12px;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.2s;
+
+    &.is-visible {
+        opacity: 1;
+    }
+
+    > * {
+        pointer-events: auto;
+    }
+}
+
+.map-bar-share {
+    margin-left: auto;
+}
+
+.map-bar-brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    height: 44px;
+    margin: 0;
+    padding: 0 16px 0 8px;
+    border-radius: 999px;
+    background: var(--paper);
+    box-shadow: var(--shadow-control);
+    font-weight: 700;
+    font-size: 15px;
+    white-space: nowrap;
+
+    img {
+        width: 28px;
+        height: 28px;
+    }
+}
