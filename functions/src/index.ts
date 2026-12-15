@@ -9,6 +9,7 @@ import { City } from "./types/city";
 import { getArea } from "./utils/geohash";
 import { findCity, reverseGeocodeAreas } from "./services/geocode";
 import { fetchKnownAreas, saveAreas } from "./services/firestore";
+import { toServedCityPoint } from "./services/airports";
 
 const ALLOWED_DOMAINS = ["https://where-the-fvck-i-ve-been.web.app", "https://adondefuiaparar.com"];
 const POINT_FORMAT = new RegExp(`^[0-9b-hjkmnp-z]{${POINT_LENGTH}}$`);
@@ -40,10 +41,16 @@ export const fetchGeohashDetails = onRequest(
 
         const pointByArea = new Map(geohashes.map((point) => [getArea(point), point]));
         const areas = [...pointByArea.keys()];
+        const lookupPointByArea = new Map(
+            [...pointByArea].map(([area, point]) => [area, toServedCityPoint(point)])
+        );
+        const lookupPoints = new Map(
+            [...lookupPointByArea.values()].map((point) => [getArea(point), point])
+        );
         const db = getFirestore();
 
-        const known = await fetchKnownAreas(db, areas, language);
-        const missingPoints = [...pointByArea]
+        const known = await fetchKnownAreas(db, [...lookupPoints.keys()], language);
+        const missingPoints = [...lookupPoints]
             .filter(([area]) => !known.has(area))
             .map(([, point]) => point);
         const found = await reverseGeocodeAreas(missingPoints, language, GOOGLE_MAPS_API_KEY);
@@ -57,7 +64,8 @@ export const fetchGeohashDetails = onRequest(
 
         const data: Record<string, City | null> = {};
         for (const area of areas) {
-            const results = known.get(area) ?? found.get(area);
+            const lookupArea = getArea(lookupPointByArea.get(area)!);
+            const results = known.get(lookupArea) ?? found.get(lookupArea);
             data[area] = results ? findCity(results) : null;
         }
 
