@@ -23,6 +23,11 @@
       ]
     }
   ],
+  "emulators": {
+    "firestore": {
+      "port": 8081
+    }
+  },
   "hosting": {
     "public": "frontend/dist",
     "ignore": [
