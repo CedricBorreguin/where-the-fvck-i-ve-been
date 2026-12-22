@@ -12,8 +12,10 @@ const MAX_MAIN_CITY_KM = 30;
 // What people call "the city" sits at a different level in each country. The first level found is used.
 const URBAN_LEVELS = ["locality", "postal_town"];
 const MUNICIPALITY_LEVEL = "administrative_area_level_2";
-const CITY_LEVELS = [...URBAN_LEVELS, MUNICIPALITY_LEVEL, "administrative_area_level_1"];
+const REGION_LEVEL = "administrative_area_level_1";
+const CITY_LEVELS = [...URBAN_LEVELS, MUNICIPALITY_LEVEL, REGION_LEVEL];
 const COUNTRY_LEVEL = "country";
+const INFORMAL_AREA = "colloquial_area";
 const STORED_LEVELS = [...CITY_LEVELS, COUNTRY_LEVEL];
 const AIRPORT_NAME = /airport|aeropuerto|aeroporto|aéroport|flughafen/i;
 
@@ -32,6 +34,15 @@ function findWidestResult(results: GeocodeResult[], level: string) {
     return results.filter((result) => isPlaceAt(result, level)).pop();
 }
 
+// Google can describe an informal area instead of naming it: Tokyo's 23 wards come back as "ciudad de Tokio".
+// When the description holds its region's name, that name is the one people use.
+function findTownName(result: GeocodeResult, level: string) {
+    const town = findComponent(result, level)?.longText;
+    const region = findComponent(result, REGION_LEVEL)?.longText;
+    if (!town || !region || !result.types?.includes(INFORMAL_AREA)) return town;
+    return town.includes(region) ? region : town;
+}
+
 export function findCity(results: GeocodeResult[]): City | null {
     const countryCode = results
         .map((result) => findComponent(result, COUNTRY_LEVEL)?.shortText)
@@ -41,7 +52,7 @@ export function findCity(results: GeocodeResult[]): City | null {
     const municipalityId = findWidestResult(results, MUNICIPALITY_LEVEL)?.placeId ?? null;
     for (const level of CITY_LEVELS) {
         const result = findWidestResult(results, level);
-        const town = result && findComponent(result, level)?.longText;
+        const town = result && findTownName(result, level);
         if (result && town) return { id: result.placeId, town, countryCode, municipalityId };
     }
 
