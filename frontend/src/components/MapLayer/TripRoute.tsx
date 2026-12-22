@@ -32,11 +32,19 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 const drawLines = (layers: L.LayerGroup, map: L.Map, layout: RouteLayout, times: EntryTimes | null) => {
     const size = map.getSize();
     const margin = Math.max(size.x, size.y) / 2;
+    // The sheet is placed by latitude, and the map ends at about 85° north and south:
+    // a sheet reaching past that would be squeezed to fit.
+    const sheet = {
+        left: -margin,
+        top: Math.max(-margin, map.latLngToContainerPoint([90, 0]).y),
+        right: size.x + margin,
+        bottom: Math.min(size.y + margin, map.latLngToContainerPoint([-90, 0]).y),
+    };
     const svg = document.createElementNS(SVG_NS, "svg");
-    svg.setAttribute("viewBox", `0 0 ${size.x + margin * 2} ${size.y + margin * 2}`);
+    svg.setAttribute("viewBox", `0 0 ${sheet.right - sheet.left} ${sheet.bottom - sheet.top}`);
     svg.setAttribute("preserveAspectRatio", "none");
     const entering = times ? " is-entering" : "";
-    const at = ({ x, y }: XY) => `${(x + margin).toFixed(1)} ${(y + margin).toFixed(1)}`;
+    const at = ({ x, y }: XY) => `${(x - sheet.left).toFixed(1)} ${(y - sheet.top).toFixed(1)}`;
     const add = (tag: string, attributes: Record<string, string>) => {
         const element = document.createElementNS(SVG_NS, tag);
         for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
@@ -58,16 +66,16 @@ const drawLines = (layers: L.LayerGroup, map: L.Map, layout: RouteLayout, times:
     for (const side of layout.sides) {
         add("circle", {
             class: `route-side${entering}`,
-            cx: (side.x + margin).toFixed(1),
-            cy: (side.y + margin).toFixed(1),
+            cx: (side.x - sheet.left).toFixed(1),
+            cy: (side.y - sheet.top).toFixed(1),
             r: "4",
             style: times ? timing(times.end) : "",
         });
     }
 
     const bounds = L.latLngBounds(
-        map.containerPointToLatLng([-margin, -margin]),
-        map.containerPointToLatLng([size.x + margin, size.y + margin])
+        map.containerPointToLatLng([sheet.left, sheet.top]),
+        map.containerPointToLatLng([sheet.right, sheet.bottom])
     );
     L.svgOverlay(svg, bounds, { interactive: false }).addTo(layers);
 };
