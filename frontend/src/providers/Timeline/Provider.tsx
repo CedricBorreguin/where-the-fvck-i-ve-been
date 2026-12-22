@@ -1,13 +1,13 @@
 import React, { useCallback, useState } from "react";
 import { TimelineContext } from "./Context";
-import { parseTimeline, type Timeline } from "../../timeline/parseTimeline";
+import { readTimeline, type Timeline } from "../../timeline/parseTimeline";
 import type { TranslationKey } from "../../i18n/dictionaries/en";
 
 const isJsonFile = (file: File) => file.type === "application/json" || file.name.endsWith(".json");
 
-const readTimeline = async (file: File): Promise<Timeline | null> => {
+const readTimelineFile = async (file: File): Promise<Timeline | null> => {
     try {
-        return parseTimeline(JSON.parse(await file.text()));
+        return await readTimeline(file);
     } catch {
         return null;
     }
@@ -26,7 +26,7 @@ const TimelineProvider: React.FC<{ children: React.ReactNode }> = ({ children })
             return;
         }
 
-        const fileTimeline = await readTimeline(file);
+        const fileTimeline = await readTimelineFile(file);
         setFileName(file.name);
         setTimeline(fileTimeline ?? EMPTY_TIMELINE);
         if (!fileTimeline) {

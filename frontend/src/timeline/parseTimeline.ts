@@ -4,6 +4,7 @@ import { z } from "zod";
 z.config({ jitless: true });
 import geohash from "ngeohash";
 import { distanceKm } from "./geo";
+import { readSegments } from "./readSegments";
 
 const AREA_LENGTH = 5;
 const POINT_LENGTH = 6;
@@ -127,12 +128,6 @@ const toTransportMode = (activityType: string): TransportMode => {
     return match?.[0] ?? "other";
 };
 
-// Android exports an object with the segments inside; iPhone exports the bare list of segments.
-const TimelineFileSchema = z.union([
-    z.object({ semanticSegments: z.array(z.unknown()) }).transform((file) => file.semanticSegments),
-    z.array(z.unknown()),
-]);
-
 // Android writes "19.43°, -99.13°" and iPhone "geo:19.43,-99.13".
 const parseCoordinates = (text: string): { lat: number; lng: number } | null => {
     const [lat, lng] = text.replace("geo:", "").replaceAll("°", "").split(",").map(Number);
@@ -204,13 +199,15 @@ const toFlight = (segment: unknown): Flight | null => {
     return { startMs, endMs, from, to };
 };
 
-export const parseTimeline = (json: unknown): Timeline | null => {
-    const file = TimelineFileSchema.safeParse(json);
-    if (!file.success) return null;
-
-    return {
-        visits: file.data.map(toVisit).filter((visit) => visit !== null),
-        activities: file.data.map(toActivity).filter((activity) => activity !== null),
-        flights: file.data.map(toFlight).filter((flight) => flight !== null),
-    };
+export const readTimeline = async (file: Blob): Promise<Timeline> => {
+    const timeline: Timeline = { visits: [], activities: [], flights: [] };
+    await readSegments(file, (segment) => {
+        const visit = toVisit(segment);
+        if (visit) timeline.visits.push(visit);
+        const activity = toActivity(segment);
+        if (activity) timeline.activities.push(activity);
+        const flight = toFlight(segment);
+        if (flight) timeline.flights.push(flight);
+    });
+    return timeline;
 };
