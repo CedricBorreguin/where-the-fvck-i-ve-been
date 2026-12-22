@@ -16,6 +16,7 @@ const ES: Record<TranslationKey, string> = {
     change_file: "Cambiar",
     how_to_get_file: "Cómo obtener tu archivo",
     file_type_error: "Elige un archivo JSON.",
+    file_read_error: "No pudimos abrir este archivo. Inténtalo de nuevo.",
     json_file_error:
         "Este no parece un archivo de Rutas. Revisa que lo exportaste desde Google Maps.",
     no_places_found: "Este archivo no tiene visitas. Revisa que Rutas esté activado en Google Maps.",

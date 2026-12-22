@@ -14,6 +14,7 @@ const EN = {
     change_file: "Change",
     how_to_get_file: "How to get your file",
     file_type_error: "Choose a JSON file.",
+    file_read_error: "We couldn't open this file. Try again.",
     json_file_error:
         "This doesn't look like a Timeline file. Check that you exported it from Google Maps.",
     no_places_found: "This file has no visits. Check that Timeline is turned on in Google Maps.",
